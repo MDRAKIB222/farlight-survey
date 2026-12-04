@@ -56,6 +56,8 @@ export function createWorld(random) {
     comet: { x: 5240, y: 1240, vx: 6, vy: -2 },
     scan: null,
     scanCooldown: 0,
+    harvests: 0,
+    timeBonus: 0,
     banner: null,
     over: null,
     hitCooldown: 0,
@@ -75,7 +77,9 @@ export function chartedCount(world) {
 }
 
 export function score(world) {
-  return world.state.data + world.state.credits;
+  // Data + credits, plus the time bonus once the survey is complete: a fast
+  // survey pays, so the 12-sol window matters and ceiling ties break.
+  return world.state.data + world.state.credits + (world.state.timeBonus || 0);
 }
 
 export function solClock(world) {
@@ -199,16 +203,17 @@ export function step(world, dt, input) {
     state.fuel -= SHIP.scanFuel;
     state.scanCooldown = 1.2;
     state.scan = { x: ship.x, y: ship.y, t: 0 };
-    let found = 0;
+    let found = [];
     for (const site of state.sites) {
       if (site.revealed) continue;
       const d = Math.hypot(site.x - ship.x, site.y - ship.y);
       if (d <= SCAN.range) {
         site.revealed = true;
-        found += 1;
+        found.push(site.name);
       }
     }
-    logLine(state, 'scan', found > 0 ? `Scan: ${found} new contact${found === 1 ? '' : 's'} on the chart.` : 'Scan: nothing new in range. Push further out.');
+    // Name a lone find: the log reads as a survey, not a copy-paste.
+    logLine(state, 'scan', found.length === 1 ? `Scan: ${found[0]} on the chart.` : found.length > 1 ? `Scan: ${found.length} new contacts on the chart.` : 'Scan: nothing new in range. Push further out.');
     events |= EVENT_SCAN;
   }
   if (state.scan) {
@@ -233,10 +238,13 @@ export function step(world, dt, input) {
         } else {
           logLine(state, 'warn', 'Not enough credits to refuel — chart something first.');
         }
-      } else if (site.id === 'tessel' && site.harvestArmed) {
+      } else if (site.id === 'tessel' && site.harvestArmed && state.harvests < 2 && state.fuel < SHIP.maxFuel) {
+        // Tessel's easy helium-3 is a lifeline, not a tap: twice a run, then
+        // the giant gives no more and Port Meridian's refuel matters again.
         site.harvestArmed = false;
+        state.harvests += 1;
         state.fuel = Math.min(SHIP.maxFuel, state.fuel + FUEL_STATION.harvest);
-        logLine(state, 'fuel', 'Skimmed helium-3 from Tessel — +40 fuel.');
+        logLine(state, 'fuel', state.harvests >= 2 ? 'Skimmed helium-3 from Tessel — +40 fuel. The easy helium-3 is spent now.' : 'Skimmed helium-3 from Tessel — +40 fuel.');
         events |= EVENT_FUEL;
       } else if (!site.charted) {
         site.charted = true;
@@ -246,6 +254,9 @@ export function step(world, dt, input) {
         state.banner = { title: `DISCOVERED: ${site.name}`, sub: `${site.kind.toUpperCase()} · +${site.data} DATA · +${site.credits} CR`, until: state.time + 3.2 };
         events |= EVENT_CHARTED;
         if (chartedCount(world) >= SITES.length) {
+          // A fast survey pays: +1 per 10 s of window left, so finishing
+          // early beats finishing late and the window is a real constraint.
+          state.timeBonus = Math.floor((MISSION_SOLS * SOL_SECONDS - state.time) / 10);
           state.over = 'complete';
           logLine(state, 'find', 'Survey complete — every site in the Meridian Expanse is charted.');
           return events | EVENT_OVER;
@@ -253,9 +264,9 @@ export function step(world, dt, input) {
       }
     }
   }
-  // Leaving Tessel re-arms its harvest.
+  // Leaving Tessel re-arms its harvest — while the run still has skims left.
   const tessel = siteById(world, 'tessel');
-  if (tessel && !tessel.harvestArmed) {
+  if (tessel && !tessel.harvestArmed && state.harvests < 2) {
     const d = Math.hypot(ship.x - tessel.x, ship.y - tessel.y);
     if (d > 420) tessel.harvestArmed = true;
   }

@@ -529,7 +529,7 @@ export function createRenderer(canvas, random) {
     ctx.fillText(`SOL ${state.sol} · ${state.clock}`, W - 92, 19);
     ctx.fillStyle = PALETTE.muted;
     ctx.font = '11px system-ui, sans-serif';
-    ctx.fillText(`${speed} u/s`, W - 12, 19);
+    ctx.fillText(`SPEED ${speed} u/s`, W - 12, 19);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
   }
@@ -722,7 +722,8 @@ export function createRenderer(canvas, random) {
   }
 
   function drawOver(state, charted, total, scoreValue, best) {
-    ctx.fillStyle = 'rgba(5, 7, 15, 0.93)';
+    // Solid: a results panel, so no world text or log line bleeds through.
+    ctx.fillStyle = '#05070f';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     const W = FIELD.width;
     const title = state.over === 'complete' ? 'SURVEY COMPLETE' : state.over === 'stranded' ? 'STRANDED' : 'WINDOW CLOSED';
@@ -746,9 +747,9 @@ export function createRenderer(canvas, random) {
       ['SURVEY DATA', `${state.data}`],
       ['CREDITS', `${state.credits} CR`],
       ['SURVEY SCORE', `${scoreValue}`],
-      ['RANK', rankTitle(charted, total)],
-      ['BEST SCORE', `${Math.max(best, scoreValue)}`],
     ];
+    if (state.over === 'complete') rows.push(['TIME BONUS', `+${state.timeBonus || 0}`]);
+    rows.push(['RANK', rankTitle(charted, total)], ['BEST SCORE', `${Math.max(best, scoreValue)}`]);
     ctx.font = '600 15px system-ui, sans-serif';
     rows.forEach(([label, value], i) => {
       const y = 196 + i * 32;
@@ -802,6 +803,15 @@ export function createRenderer(canvas, random) {
         ctx.restore();
         return;
       }
+      if (screen === SCREEN_OVER) {
+        // The over screen is a solid results panel on its own: no world,
+        // HUD, log, minimap or hint under it to bleed through.
+        ctx.save();
+        ctx.scale(canvas.width / FIELD.width, canvas.width / FIELD.width);
+        drawOver(state, charted, total, scoreValue, best);
+        ctx.restore();
+        return;
+      }
       drawWorld(state);
       ctx.save();
       ctx.scale(canvas.width / FIELD.width, canvas.width / FIELD.width);
@@ -812,7 +822,6 @@ export function createRenderer(canvas, random) {
       if (screen === SCREEN_PLAY) drawBanner(state);
       drawHint();
       if (screen === SCREEN_PAUSED) drawPaused();
-      if (screen === SCREEN_OVER) drawOver(state, charted, total, scoreValue, best);
       ctx.restore();
     },
     /** World position of a canvas pixel, for click-to-navigate. */

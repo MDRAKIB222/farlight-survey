@@ -40,7 +40,7 @@ export const SITES = [
     x: 4700, y: 4100, radius: 88,
     base: '#d9a441', accent: '#f7e08a', rings: true,
     data: 100, credits: 20,
-    blurb: 'Ringed gas giant. Skim helium-3 here — +40 fuel, free, once a visit.',
+    blurb: 'Ringed gas giant. Skim helium-3 here — +40 fuel, free, twice a run.',
   },
   {
     id: 'shatter', name: 'THE SHATTER', kind: 'field',

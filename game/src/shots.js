@@ -5,12 +5,13 @@
 // real game looks like and the same seed always gives the same frame.
 
 import { SCAN, SHIP, STEP } from './config.js';
-import { EVENT_OVER, chartedCount, reset, siteById, step } from './world.js';
+import { EVENT_CHARTED, EVENT_OVER, chartedCount, reset, siteById, step } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const START_SECONDS = 6;
 const DISCOVERY_LIMIT_SECONDS = 90;
 const PLAY_LIMIT_SECONDS = 90;
+const SCAN_LIMIT_SECONDS = 420;
 const COMPLETE_LIMIT_SECONDS = 600;
 
 /**
@@ -111,19 +112,50 @@ function playFor(world, seconds, chooseTarget) {
 export function stageShot(name, world) {
   reset(world);
   if (name === 'play') {
-    // Fly the survey until the ship closes on a planet: the frame then holds
-    // a world worth reaching, not open void.
+    // Fly the survey, then stop a beat after a discovery: the ship is
+    // pulling away from the planet it just charted, mid-thrust with the
+    // banner still up — the frame holds the ship in open space, not docked
+    // against the planet where it vanishes at sheet size.
+    let chartedAt = -1;
     const steps = Math.floor(PLAY_LIMIT_SECONDS / STEP);
     for (let i = 0; i < steps; i += 1) {
       const target = nextPlanet(world) ?? nextTarget(world);
       const events = step(world, STEP, autopilotStep(world, target));
       if (events & EVENT_OVER) break;
-      const d = Math.hypot(target.x - world.state.ship.x, target.y - world.state.ship.y);
-      // Stop closing on a planet once the survey has something to show.
-      if (d < 220 && chartedCount(world) >= 3) break;
+      if (events & EVENT_CHARTED) chartedAt = world.state.time;
+      // A beat after the third chart the ship is clear of the planet,
+      // thrusting for the next one, banner still lit.
+      if (chartedAt >= 0 && chartedCount(world) >= 3 && world.state.time - chartedAt > 1.2) break;
     }
     // A fresh scan ring for the frame, as if the pulse just went out.
     world.state.scan = { x: world.state.ship.x, y: world.state.ship.y, t: 0.15 };
+    return { screen: SCREEN_PLAY, best: 0 };
+  }
+  if (name === 'scan') {
+    // Fly past the anomaly and break once the ship is beyond it: the
+    // anomaly sits down-left in the frame (clear of the log panel), the
+    // ship is mid-thrust at the centre, and the ring reaches the site.
+    // Aiming past the site — not at it — means the ship never docks there.
+    const anomaly = siteById(world, 'pale-signal');
+    const flyPast = { x: anomaly.x + 420, y: anomaly.y - 260 };
+    let closest = Infinity;
+    const steps = Math.floor(SCAN_LIMIT_SECONDS / STEP);
+    for (let i = 0; i < steps; i += 1) {
+      let target = flyPast;
+      if (world.state.fuel < 35) target = refuelTarget(world);
+      const events = step(world, STEP, autopilotStep(world, target));
+      if (events & EVENT_OVER) break;
+      const d = Math.hypot(anomaly.x - world.state.ship.x, anomaly.y - world.state.ship.y);
+      if (d < closest) closest = d;
+      // Break once the ship is pulling away past the anomaly — the site
+      // then sits down-left in the frame, clear of the log panel, with its
+      // label inside the frame.
+      if (closest < 300 && d > closest + 60) {
+        // A fresh ring, mid-pulse, for the frame.
+        world.state.scan = { x: world.state.ship.x, y: world.state.ship.y, t: 0.5 };
+        break;
+      }
+    }
     return { screen: SCREEN_PLAY, best: 0 };
   }
   if (name === 'discovery') {
